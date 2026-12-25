@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arya Alvekar</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+  :root { color-scheme: dark; --bg:#2b2d30; --ink:#eceae6; --soft:#b4b5b8; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--ink); font:1.15rem/1.65 Alegreya, Georgia, serif; min-height:100vh; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; }
+  main { position:relative; z-index:1; max-width:34rem; margin:0 auto; padding:14vh 1.5rem 9rem; }
+  h1 { font-size:clamp(2.4rem,8vw,3.6rem); font-weight:600; line-height:1.1; }
+  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; }
+  nav { display:flex; gap:1.5rem; font-size:1.7rem; }
+  nav a:hover { opacity:.7; }
+  .where { display:flex; flex-wrap:wrap; gap:.3rem 1.2rem; color:var(--soft); margin:.6rem 0 2rem; font-variant-numeric:tabular-nums; }
+  #pause { position:fixed; z-index:2; top:1rem; right:1rem; width:2.6rem; height:2.6rem; border-radius:50%; border:1px solid #77797e; background:var(--bg); color:var(--ink); cursor:pointer; }
+  a { color:var(--ink); text-underline-offset:.25em; text-decoration-color:#77797e; }
+  a:hover, a:focus-visible { text-decoration-color:var(--ink); }
+  h2 { font-size:1.25rem; font-weight:600; margin:2.5rem 0 1rem; }
+  ul { list-style:none; border-left:1px solid #77797e; }
+  li { padding-left:1.2rem; position:relative; }
+  li + li { margin-top:1.4rem; }
+  li::before { content:""; position:absolute; left:-4px; top:.7em; width:7px; height:7px; border-radius:50%; background:var(--ink); }
+  li span { display:block; color:var(--soft); font-size:1rem; }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <header>
+    <h1>Arya Alvekar</h1>
+    <!-- Replace these three links with yours -->
+    <nav>
+      <a href="https://www.linkedin.com/in/arya-alvekar" aria-label="LinkedIn"><i class="fa-brands fa-linkedin" aria-hidden="true"></i></a>
+      <a href="https://github.com/aryaalvekar" aria-label="GitHub"><i class="fa-brands fa-github" aria-hidden="true"></i></a>
+      <a href="mailto:aryaalvekar@gmail.com" aria-label="Email"><i class="fa-regular fa-envelope" aria-hidden="true"></i></a>
+    </nav>
+  </header>
+  <div class="where">
+    <span>Bengaluru, India</span>
+    <span><i class="fa-regular fa-clock" aria-hidden="true"></i> <time id="clock"></time></span>
+  </div>
+  <p>I studied Electronics and Communication Engineering at IIT Guwahati. I like math and enjoy problem-solving.</p>
+  <h2>Work experience</h2>
+  <ul>
+    <li>Software Engineer, Google<span>June 2026 - Present</span></li>
+    <li>Software Engineering Intern, Google<span>May 2025 - June 2025</span></li>
+  </ul>
+</main>
+<button id="pause" type="button"><i aria-hidden="true"></i></button>
+<script>
+const c = document.getElementById('sky'), g = c.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rand = (a,b) => a + Math.random()*(b-a);
+const colors = ['#c9772e','#d9a441','#a8502c','#8a8f3c','#b8863b'];
+let W, H, leaves = [], gusts = [], next = 1, last = 0, running = false, raf;
+
+function resize(){
+  const d = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
+  const n = Math.min(55, Math.round(W/24));
+  leaves = Array.from({length:n}, () => {
+    const rest = rand(4,30);
+    return {x:rand(0,W), y:H-rest, rest, vx:0, vy:0, a:rand(0,6.3), va:0,
+            s:rand(7,13), col:colors[Math.random()*colors.length|0], air:false, seed:rand(0,6.3)};
+  });
+}
+
+function lift(l, power){
+  l.air = true;
+  l.vx = rand(60,200)*power;
+  l.vy = -rand(130,390)*power;
+  l.va = rand(-6,6);
+}
+
+// A gust is a few white lines; the first one ties a loop (the knot)
+function makeGust(){
+  const base = H*rand(.62,.78);
+  const lines = [[0,true,0],[55,false,.12],[-50,false,.22]].map(([dy,knot,lag]) => {
+    const pts = [], span = W+200, R = Math.max(26, Math.min(60, span*.04));
+    const mid = rand(.4,.65), w = 2.2*R/span;
+    for(let i=0;i<=300;i++){
+      const s = i/300;
+      let x = -100 + s*span, y = base + dy + 18*Math.sin(s*6+dy);
+      if(knot && Math.abs(s-mid) < w){
+        const u = (s-mid+w)/(2*w)*Math.PI*2;
+        x += R*Math.sin(u);
+        y -= R*(1-Math.cos(u));
+      }
+      pts.push([x,y]);
+    }
+    return {pts, lag, knot};
+  });
+  return {t:0, lines, hit:new Set()};
+}
+
+function drawGust(gust, dt){
+  gust.t += dt;
+  const p = gust.t/4;
+  g.lineCap = 'round';
+  for(const line of gust.lines){
+    const head = Math.floor((p-line.lag)*300), tail = head-110;
+    for(let i=Math.max(1,tail); i<Math.min(head,301); i++){
+      const k = (i-tail)/110;
+      g.strokeStyle = `rgba(255,255,255,${k*(line.knot?.75:.35)})`;
+      g.lineWidth = .5 + k*(line.knot?2:1);
+      g.beginPath(); g.moveTo(...line.pts[i-1]); g.lineTo(...line.pts[i]); g.stroke();
+    }
+  }
+  const front = -100 + p*(W+200);
+  for(const l of leaves){
+    if(l.x < front && !gust.hit.has(l)){
+      gust.hit.add(l);
+      if(!l.air) lift(l, rand(.6,1));
+      else l.vx += rand(30,90);
+    }
+  }
+}
+
+function drawLeaf(l){
+  g.save();
+  g.translate(l.x,l.y); g.rotate(l.a);
+  g.fillStyle = l.col;
+  g.beginPath();
+  g.moveTo(-l.s,0);
+  g.quadraticCurveTo(0,-l.s*.8, l.s,0);
+  g.quadraticCurveTo(0,l.s*.8, -l.s,0);
+  g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(-l.s*1.3,0); g.lineTo(l.s*.7,0); g.stroke();
+  g.restore();
+}
+
+function frame(ms){
+  const t = ms/1000, dt = Math.min(.033, t-last); last = t;
+  g.clearRect(0,0,W,H);
+  if((next -= dt) <= 0){ gusts.push(makeGust()); next = rand(4,5); } // a new gust every 4 to 5 s
+  gusts = gusts.filter(w => w.t < 6.4);
+  for(const w of gusts) drawGust(w, dt);
+  for(const l of leaves){
+    if(l.air){
+      l.vy += 260*dt;
+      l.vy *= Math.pow(.45,dt); l.vx *= Math.pow(.4,dt);
+      l.x += (l.vx + 35*Math.sin(t*4+l.seed))*dt;
+      l.y += l.vy*dt; l.a += l.va*dt;
+      if(l.x > W+20) l.x = -20;
+      if(l.x < -20) l.x = W+20;
+      if(l.vy > 0 && l.y >= H-l.rest){ l.y = H-l.rest; l.air = false; }
+    }
+    drawLeaf(l);
+  }
+  raf = requestAnimationFrame(frame);
+}
+
+// Brushing the leaves with the cursor or a finger kicks them up
+addEventListener('pointermove', e => {
+  if(!running) return;
+  for(const l of leaves)
+    if(!l.air && Math.hypot(l.x-e.clientX, l.y-e.clientY) < 45) lift(l, rand(.25,.6));
+});
+
+addEventListener('resize', () => {
+  // Ignore small height changes from mobile address bars
+  if(innerWidth !== W || Math.abs(innerHeight-H) > 120){ gusts = []; resize(); if(!running) leaves.forEach(drawLeaf); }
+});
+
+const button = document.getElementById('pause');
+function setRunning(on){
+  running = on;
+  button.firstElementChild.className = 'fa-solid ' + (on ? 'fa-pause' : 'fa-play');
+  button.setAttribute('aria-label', on ? 'Pause wind' : 'Play wind');
+  cancelAnimationFrame(raf);
+  if(on) raf = requestAnimationFrame(ms => { last = ms/1000; raf = requestAnimationFrame(frame); });
+}
+button.addEventListener('click', () => setRunning(!running));
+
+const clock = document.getElementById('clock');
+const tick = () => clock.textContent = new Date().toLocaleTimeString('en-US', {timeZone:'Asia/Kolkata'});
+tick(); setInterval(tick, 1000);
+
+resize();
+leaves.forEach(drawLeaf);
+setRunning(!still);
+</script>
+</body>
+</html>
